@@ -2,12 +2,11 @@ using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 internal sealed class SleepTray : ApplicationContext
 {
-    const string Key = @"Software\SleepTray";
-    const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    readonly Action<bool> updateShortcut;
+    bool startAtLogin;
     readonly NotifyIcon tray = new NotifyIcon();
     readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly Timer timer = new Timer { Interval = 1000 };
@@ -29,15 +28,21 @@ internal sealed class SleepTray : ApplicationContext
             SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using (var app = new SleepTray()) Application.Run(app);
+            using (var app = new SleepTray(StartupShortcut.Update)) Application.Run(app);
         }
     }
 
-    internal SleepTray()
+    internal SleepTray(Action<bool> updateShortcut)
     {
-        object saved = Registry.GetValue(@"HKEY_CURRENT_USER\" + Key, "Wake", null);
-        bool valid = saved is int && (int)saved >= 0 && (int)saved < 1440;
-        wake = valid ? (int)saved : 420;
+        this.updateShortcut = updateShortcut;
+        bool valid;
+        try { valid = SettingsFile.Load(out wake, out startAtLogin); }
+        catch (Exception error)
+        {
+            MessageBox.Show("設定を読み込めませんでした。\n" + error.Message, "SleepTray");
+            valid = false;
+            wake = 420;
+        }
         menu.Items.Add("起床時刻の設定…", null, (s,e) => OpenSettings());
         menu.Items.Add("終了", null, (s,e) => ExitThread());
         tray.ContextMenuStrip = menu;
@@ -91,7 +96,7 @@ internal sealed class SleepTray : ApplicationContext
         var preview = new Label { Location = new Point(22,73), AutoSize = true };
         var startup = new CheckBox {
             Text = "Windows サインイン時に起動", AutoSize = true, Location = new Point(22,150),
-            Checked = Registry.GetValue(@"HKEY_CURRENT_USER\" + Run, "SleepTray", null) != null
+            Checked = startAtLogin
         };
         var save = new Button { Text = "保存", Bounds = new Rectangle(222,198,94,34) };
         var cancel = new Button { Text = "キャンセル", Bounds = new Rectangle(112,198,102,34),
@@ -118,18 +123,14 @@ internal sealed class SleepTray : ApplicationContext
             int value = picker.Value.Hour * 60 + picker.Value.Minute;
             try
             {
-                using (var run = Registry.CurrentUser.CreateSubKey(Run))
-                {
-                    if (startup.Checked) run.SetValue("SleepTray", "\"" + Application.ExecutablePath + "\"");
-                    else run.DeleteValue("SleepTray", false);
-                }
-                using (var key = Registry.CurrentUser.CreateSubKey(Key)) key.SetValue("Wake", value);
+                SettingsFile.Save(value, startup.Checked, updateShortcut);
             }
             catch (Exception error)
             {
-                MessageBox.Show(form, "設定を保存できませんでした。\n" + error.Message, "SleepTray");
+                MessageBox.Show(form, "設定を保存できませんでした。実行ファイルのフォルダに書き込めるか確認してください。\n" + error.Message, "SleepTray");
                 return;
             }
+            startAtLogin = startup.Checked;
             wake = value;
             previous = -1;
             Refresh();
