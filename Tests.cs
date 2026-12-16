@@ -1,7 +1,7 @@
 using System;
 using System.Drawing;
 using System.Windows.Forms;
-using Microsoft.Win32;
+using System.IO;
 
 internal static class Tests
 {
@@ -37,7 +37,7 @@ internal static class Tests
             if (size == 16) image.Save("dist/icon.png", System.Drawing.Imaging.ImageFormat.Png);
         }
         Application.EnableVisualStyles();
-        using (var app = new SleepTray())
+        using (var app = new SleepTray(enabled => Check(!enabled, "startup off")))
         {
             Application.DoEvents();
             Form form = Application.OpenForms[0];
@@ -46,10 +46,25 @@ internal static class Tests
                 if (control is DateTimePicker) ((DateTimePicker)control).Value = DateTime.Today.AddHours(8);
             ((Button)form.AcceptButton).PerformClick();
             Application.DoEvents();
-            Check((int)Registry.GetValue(@"HKEY_CURRENT_USER\Software\SleepTray", "Wake", null) == 480, "save");
+            Check(SettingsFile.FileName == Path.Combine(Application.StartupPath, "SleepTray.ini")
+                && Application.StartupPath != Environment.CurrentDirectory, "beside exe");
+            Check(File.ReadAllText(SettingsFile.FileName) == "Wake=08:00\r\nStartup=False\r\n", "save");
             Check(Application.OpenForms.Count == 0, "tray only");
         }
-        using (var app = new SleepTray())
+        using (var app = new SleepTray(enabled => Check(!enabled, "startup off")))
             Check(Application.OpenForms.Count == 0, "silent restart");
+        int wake;
+        bool startup;
+        SettingsFile.Save(5, true, enabled => Check(enabled, "startup on"));
+        Check(SettingsFile.Load(out wake, out startup) && wake == 5 && startup, "overwrite and reload");
+        try
+        {
+            SettingsFile.Save(900, false, enabled => { throw new IOException(); });
+            throw new Exception("expected shortcut error");
+        }
+        catch (IOException) { }
+        Check(SettingsFile.Load(out wake, out startup) && wake == 5 && startup, "rollback");
+        File.WriteAllText(SettingsFile.FileName, "Wake=24:00\nStartup=True");
+        Check(!SettingsFile.Load(out wake, out startup) && wake == 420 && !startup, "invalid settings");
     }
 }
