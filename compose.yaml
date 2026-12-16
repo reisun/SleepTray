@@ -1,0 +1,7 @@
+services:
+  build:
+    build: .
+    working_dir: /src
+    volumes:
+      - .:/src
+    command: sh test.sh
