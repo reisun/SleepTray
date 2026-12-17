@@ -25,6 +25,6 @@ jobs:
           path: dist
       - shell: powershell
         run: |
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:dist\WindowsStartup.exe /r:System.Windows.Forms.dll tests\WindowsStartup.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:dist\WindowsStartup.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll tests\WindowsStartup.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\dist\WindowsStartup.exe

@@ -15,11 +15,14 @@ internal sealed class TickOptions
     internal int Interval = 5;
     internal string Token = "";
     internal bool NeedsToken;
+    internal string ClientId = "";
+    internal string ClientSecret = "";
 
     internal string Serialize()
     {
         if (Token == "") return "";
-        byte[] bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(Token), null, DataProtectionScope.CurrentUser);
+        string value = ClientId == "" ? Token : Token + "\n" + ClientId + "\n" + ClientSecret;
+        byte[] bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser);
         return "Tag=" + Tag + "\r\nInterval=" + Interval + "\r\nProtectedToken=" + Convert.ToBase64String(bytes) + "\r\n";
     }
 
@@ -37,7 +40,13 @@ internal sealed class TickOptions
         try
         {
             var bytes = Convert.FromBase64String(lines[4].Substring(15));
-            options.Token = Encoding.UTF8.GetString(ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser));
+            string[] values = Encoding.UTF8.GetString(ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser)).Split('\n');
+            options.Token = values[0];
+            if (values.Length == 3)
+            {
+                options.ClientId = values[1];
+                options.ClientSecret = values[2];
+            }
             options.NeedsToken = options.Token == "";
         }
         catch (CryptographicException) { }

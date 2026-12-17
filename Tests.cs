@@ -36,6 +36,7 @@ internal static class Tests
             Check(image.Width == size, "icon " + size);
             if (size == 16) image.Save("dist/icon.png", System.Drawing.Imaging.ImageFormat.Png);
         }
+        OAuthTests.Run().GetAwaiter().GetResult();
         Application.EnableVisualStyles();
         Check(SleepTray.NormalizeTag(" # 起床 ") == "起床", "tag normalization");
         Check(!File.Exists(SettingsFile.FileName), "clean first launch");
@@ -51,7 +52,7 @@ internal static class Tests
             Application.DoEvents();
             Form form = Application.OpenForms[0];
             Check(form.Visible, "first launch");
-            foreach (Control control in form.Controls)
+            foreach (Control control in form.Controls[0].Controls)
                 if (control is DateTimePicker) ((DateTimePicker)control).Value = DateTime.Today.AddHours(8);
             ((Button)form.AcceptButton).PerformClick();
             Application.DoEvents();
