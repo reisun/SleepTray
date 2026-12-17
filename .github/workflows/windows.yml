@@ -1,0 +1,30 @@
+name: Windows startup
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose run --rm --build build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SleepTray
+          path: dist/SleepTray.exe
+          if-no-files-found: error
+  first-launch:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: SleepTray
+          path: dist
+      - shell: powershell
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:dist\WindowsStartup.exe /r:System.Windows.Forms.dll tests\WindowsStartup.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\dist\WindowsStartup.exe
