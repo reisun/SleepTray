@@ -37,6 +37,10 @@ internal static class Tests
             if (size == 16) image.Save("dist/icon.png", System.Drawing.Imaging.ImageFormat.Png);
         }
         OAuthTests.Run().GetAwaiter().GetResult();
+        var bedtime = DateTimeOffset.Parse("2026-12-17T23:30:00Z");
+        var morning = SleepClock.Next(bedtime, 420, TimeZoneInfo.Utc);
+        Check(SleepClock.Minutes(bedtime, morning, 20) == 430, "subtract sleep latency");
+        Check(SleepClock.Minutes(morning.AddMinutes(-10), morning, 20) == 0, "clamp at zero");
         Application.EnableVisualStyles();
         Check(SleepTray.NormalizeTag(" # 起床 ") == "起床", "tag normalization");
         Check(!File.Exists(SettingsFile.FileName), "clean first launch");
@@ -52,21 +56,24 @@ internal static class Tests
             Application.DoEvents();
             Form form = Application.OpenForms[0];
             Check(form.Visible, "first launch");
+            var delay = (NumericUpDown)form.Controls[0].Controls["Latency"];
+            Check(delay.Value == 0, "default latency");
+            delay.Value = 20;
             foreach (Control control in form.Controls[0].Controls)
                 if (control is DateTimePicker) ((DateTimePicker)control).Value = DateTime.Today.AddHours(8);
             ((Button)form.AcceptButton).PerformClick();
             Application.DoEvents();
             Check(SettingsFile.FileName == Path.Combine(Application.StartupPath, "SleepTray.ini")
                 && Application.StartupPath != Environment.CurrentDirectory, "beside exe");
-            Check(File.ReadAllText(SettingsFile.FileName) == "Wake=08:00\r\nStartup=False\r\n", "save");
+            Check(File.ReadAllText(SettingsFile.FileName) == "Wake=08:00\r\nStartup=False\r\nSleepLatency=20\r\n", "save");
             Check(Application.OpenForms.Count == 0, "tray only");
         }
         using (var app = new SleepTray(enabled => Check(!enabled, "startup off")))
-            Check(Application.OpenForms.Count == 0, "silent restart");
+            Check(Application.OpenForms.Count == 0 && SettingsFile.Latency == 20, "silent restart with latency");
         int wake;
         bool startup;
         SettingsFile.Save(5, true, enabled => Check(enabled, "startup on"));
-        Check(SettingsFile.Load(out wake, out startup) && wake == 5 && startup, "overwrite and reload");
+        Check(SettingsFile.Load(out wake, out startup) && wake == 5 && startup && SettingsFile.Latency == 0, "overwrite and reload");
         try
         {
             SettingsFile.Save(900, false, enabled => { throw new IOException(); });

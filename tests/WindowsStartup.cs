@@ -29,7 +29,15 @@ class WindowsStartup
             Form form = Application.OpenForms[0];
             if (!form.Visible || File.Exists(ini)) throw new Exception("First launch");
             Console.WriteLine("PASS settings open without INI");
-            var grid = (TableLayoutPanel)form.Controls[0];
+            var main = (TableLayoutPanel)form.Controls[0];
+            var group = (GroupBox)main.Controls["TickPanel"];
+            var grid = (TableLayoutPanel)group.Controls[0];
+            var latency = (NumericUpDown)main.Controls["Latency"];
+            if (latency.Value != 0 || main.GetControlFromPosition(0, 1).Right >= latency.Left ||
+                !group.Visible || grid.Bottom > group.ClientSize.Height || grid.Right > group.ClientSize.Width ||
+                group.Bottom >= ((Button)form.AcceptButton).Parent.Top)
+                throw new Exception("Settings layout");
+            Console.WriteLine("PASS latency and TickTick group");
             var interval = grid.Controls["Interval"];
             var label = grid.GetControlFromPosition(0, grid.GetRow(interval));
             if (label.Right >= interval.Left || interval.Right > grid.ClientSize.Width)
