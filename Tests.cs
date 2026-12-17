@@ -66,5 +66,6 @@ internal static class Tests
         Check(SettingsFile.Load(out wake, out startup) && wake == 5 && startup, "rollback");
         File.WriteAllText(SettingsFile.FileName, "Wake=24:00\nStartup=True");
         Check(!SettingsFile.Load(out wake, out startup) && wake == 420 && !startup, "invalid settings");
+        TickTests.Run();
     }
 }

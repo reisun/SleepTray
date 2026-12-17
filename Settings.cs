@@ -9,9 +9,11 @@ internal static class SettingsFile
 {
     internal static readonly string FileName = Path.Combine(Application.StartupPath, "SleepTray.ini");
 
+    internal static TickOptions Options = new TickOptions();
     internal static bool Load(out int wake, out bool startup)
     {
         wake = 420;
+        Options = new TickOptions();
         startup = false;
         string[] lines;
         try { lines = File.ReadAllLines(FileName); }
@@ -19,22 +21,23 @@ internal static class SettingsFile
 
         DateTime time;
         bool enabled;
-        if (lines.Length != 2 || !lines[0].StartsWith("Wake=", StringComparison.Ordinal)
+        if (lines.Length < 2 || !lines[0].StartsWith("Wake=", StringComparison.Ordinal)
             || !DateTime.TryParseExact(lines[0].Substring(5), "HH:mm", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out time)
             || !lines[1].StartsWith("Startup=", StringComparison.Ordinal)
             || !bool.TryParse(lines[1].Substring(8), out enabled)) return false;
         wake = time.Hour * 60 + time.Minute;
         startup = enabled;
+        Options = TickOptions.Read(lines);
         return true;
     }
 
-    internal static void Save(int wake, bool startup, Action<bool> updateShortcut)
+    internal static void Save(int wake, bool startup, Action<bool> updateShortcut, TickOptions options = null)
     {
         string temp = FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
         string backup = temp + ".bak";
         string content = string.Format(CultureInfo.InvariantCulture,
-            "Wake={0:00}:{1:00}\r\nStartup={2}\r\n", wake / 60, wake % 60, startup);
+            "Wake={0:00}:{1:00}\r\nStartup={2}\r\n", wake / 60, wake % 60, startup) + (options == null ? "" : options.Serialize());
         try
         {
             File.WriteAllText(temp, content);

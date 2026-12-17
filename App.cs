@@ -10,6 +10,7 @@ internal sealed class SleepTray : ApplicationContext
     readonly NotifyIcon tray = new NotifyIcon();
     readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly Timer timer = new Timer { Interval = 1000 };
+    TickSync sync;
     int wake;
     int previous = -1;
     Form settings;
@@ -26,6 +27,7 @@ internal sealed class SleepTray : ApplicationContext
         {
             if (!first) return;
             SetProcessDPIAware();
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using (var app = new SleepTray(StartupShortcut.Update)) Application.Run(app);
@@ -43,6 +45,7 @@ internal sealed class SleepTray : ApplicationContext
             valid = false;
             wake = 420;
         }
+        sync = new TickSync(SettingsFile.Options);
         menu.Items.Add("起床時刻の設定…", null, (s,e) => OpenSettings());
         menu.Items.Add("終了", null, (s,e) => ExitThread());
         tray.ContextMenuStrip = menu;
@@ -57,11 +60,16 @@ internal sealed class SleepTray : ApplicationContext
     void Refresh()
     {
         DateTimeOffset now = DateTimeOffset.Now;
-        DateTimeOffset target = SleepClock.Next(now, wake, TimeZoneInfo.Local);
+        sync.Poll(now);
+        DateTimeOffset target = SleepClock.Next(now, wake, TimeZoneInfo.Local, sync.Dates);
+        string source = sync.Dates.ContainsKey(target.Date) ? "TickTick" : "標準";
+        string tip = "今寝ると " + SleepClock.Text(SleepClock.Minutes(now, target)) +
+            "\n起床 " + target.ToString("MM/dd HH:mm") + " (" + source + ")";
+        if (sync.Options.Token != "" || sync.Options.NeedsToken) tip += "\n" + sync.Status;
+        if (tip != tray.Text) tray.Text = tip;
         int minutes = SleepClock.Minutes(now, target);
         if (minutes == previous) return;
         previous = minutes;
-        tray.Text = "今寝ると " + SleepClock.Text(minutes) + "\n起床 " + target.ToString("MM/dd HH:mm");
         using (Bitmap bitmap = TrayImage.Draw(minutes, SystemInformation.SmallIconSize.Width))
         {
             IntPtr handle = bitmap.GetHicon();
@@ -82,7 +90,7 @@ internal sealed class SleepTray : ApplicationContext
     {
         if (settings != null) { settings.Activate(); return; }
         Form form = new Form {
-            Text = "SleepTray", ClientSize = new Size(340, 250),
+            Text = "SleepTray", ClientSize = new Size(360, 430),
             Font = new Font("Yu Gothic UI", 10), AutoScaleMode = AutoScaleMode.Dpi,
             AutoScaleDimensions = new SizeF(96,96), StartPosition = FormStartPosition.CenterScreen,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
@@ -98,11 +106,22 @@ internal sealed class SleepTray : ApplicationContext
             Text = "Windows サインイン時に起動", AutoSize = true, Location = new Point(22,150),
             Checked = startAtLogin
         };
-        var save = new Button { Text = "保存", Bounds = new Rectangle(222,198,94,34) };
-        var cancel = new Button { Text = "キャンセル", Bounds = new Rectangle(112,198,102,34),
+        var token = new TextBox { Bounds = new Rectangle(142,219,192,28),
+            UseSystemPasswordChar = true, Text = sync.Options.Token, AccessibleName = "TickTick API トークン" };
+        var tag = new TextBox { Bounds = new Rectangle(142,257,192,28),
+            Text = sync.Options.Tag, AccessibleName = "起床タグ", MaxLength = 100 };
+        var interval = new NumericUpDown { Bounds = new Rectangle(142,295,80,28),
+            Minimum = 1, Maximum = 60, Value = sync.Options.Interval, AccessibleName = "確認間隔（分）" };
+        var status = new Label { Location = new Point(22,338), AutoSize = true };
+        var save = new Button { Text = "保存", Bounds = new Rectangle(242,378,94,34) };
+        var cancel = new Button { Text = "キャンセル", Bounds = new Rectangle(132,378,102,34),
                                   DialogResult = DialogResult.Cancel };
         form.Controls.AddRange(new Control[] {
-            picker, new Label { Text = "毎日の起床時刻", AutoSize = true, Location = new Point(22,29) },
+            new Label { Text = "TickTick 連携（トークンが空ならオフ）", AutoSize = true, Location = new Point(22,185) },
+            new Label { Text = "API トークン", AutoSize = true, Location = new Point(22,222) }, token,
+            new Label { Text = "起床タグ", AutoSize = true, Location = new Point(22,260) }, tag,
+            new Label { Text = "確認間隔（分）", AutoSize = true, Location = new Point(22,298) }, interval, status,
+            picker, new Label { Text = "標準の起床時刻", AutoSize = true, Location = new Point(22,29) },
             preview, new Label { Text = "アイコンの上段は時間、下段は分です。", AutoSize = true,
                                  Location = new Point(22,106) }, startup, save, cancel
         });
@@ -111,7 +130,11 @@ internal sealed class SleepTray : ApplicationContext
         cancel.Click += (s,e) => form.Close();
         EventHandler update = (s,e) => {
             var now = DateTimeOffset.Now;
-            var next = SleepClock.Next(now, picker.Value.Hour * 60 + picker.Value.Minute, TimeZoneInfo.Local);
+            bool changed = token.Text.Trim() != sync.Options.Token || tag.Text.Trim().TrimStart('#') != sync.Options.Tag;
+            var next = SleepClock.Next(now, picker.Value.Hour * 60 + picker.Value.Minute,
+                TimeZoneInfo.Local, changed ? null : sync.Dates);
+            string source = !changed && sync.Dates.ContainsKey(next.Date) ? "TickTick" : "標準";
+            status.Text = changed ? "保存後に反映します" : sync.Status + "  ／  起床時刻は" + source;
             preview.Text = "今寝ると " + SleepClock.Text(SleepClock.Minutes(now,next))
                          + "（" + next.ToString("M/d HH:mm") + " 起床）";
         };
@@ -121,15 +144,24 @@ internal sealed class SleepTray : ApplicationContext
         form.FormClosed += (s,e) => { timer.Tick -= update; settings = null; };
         save.Click += (s,e) => {
             int value = picker.Value.Hour * 60 + picker.Value.Minute;
+            var options = new TickOptions {
+                Tag = tag.Text.Trim().TrimStart('#').Trim(), Interval = (int)interval.Value, Token = token.Text.Trim()
+            };
+            if (options.Token != "" && options.Tag == "")
+            {
+                MessageBox.Show(form, "起床タグを入力してください。", "SleepTray");
+                return;
+            }
             try
             {
-                SettingsFile.Save(value, startup.Checked, updateShortcut);
+                SettingsFile.Save(value, startup.Checked, updateShortcut, options);
             }
             catch (Exception error)
             {
                 MessageBox.Show(form, "設定を保存できませんでした。実行ファイルのフォルダに書き込めるか確認してください。\n" + error.Message, "SleepTray");
                 return;
             }
+            sync = new TickSync(options);
             startAtLogin = startup.Checked;
             wake = value;
             previous = -1;
