@@ -30,9 +30,9 @@ internal static class SleepClock
         }
     }
 
-    internal static int Minutes(DateTimeOffset now, DateTimeOffset next)
+    internal static int Minutes(DateTimeOffset now, DateTimeOffset next, int latency = 0)
     {
-        return (int)Math.Ceiling((next - now).TotalMinutes);
+        return Math.Max(0, (int)Math.Ceiling((next - now).TotalMinutes) - latency);
     }
 
     internal static string Text(int minutes)

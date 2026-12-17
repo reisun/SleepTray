@@ -44,11 +44,11 @@ internal static class TickTests
     internal static void Run()
     {
         var options = new TickOptions { Token = "test-only", Interval = 12, ClientId = "example", ClientSecret = "private-example" };
-        SettingsFile.Save(420, false, b => {}, options);
+        SettingsFile.Save(420, false, b => {}, options, 15);
         int wake;
         bool startup;
         if (System.IO.File.ReadAllText(SettingsFile.FileName).Contains(options.Token) ||
-            !SettingsFile.Load(out wake, out startup) || SettingsFile.Options.Token != options.Token ||
+            !SettingsFile.Load(out wake, out startup) || SettingsFile.Latency != 15 || SettingsFile.Options.Token != options.Token ||
             SettingsFile.Options.ClientSecret != options.ClientSecret || SettingsFile.Options.Interval != 12) throw new Exception("protected options");
         Console.WriteLine("PASS protected options");
         var server = new PollServer();
@@ -74,7 +74,7 @@ internal static class TickTests
         {
             var dates = TickSync.Fetch(client, options, day, zone).GetAwaiter().GetResult();
             var now = DateTimeOffset.Parse("2026-12-17T08:30:00+09:00");
-            if (dates.Count != 2 || SleepClock.Next(now, 420, zone, dates) != now.AddMinutes(30) ||
+            if (SleepClock.Minutes(now, SleepClock.Next(now, 420, zone, dates), 15) != 15 || dates.Count != 2 || SleepClock.Next(now, 420, zone, dates) != now.AddMinutes(30) ||
                 SleepClock.Next(now.AddMinutes(30), 420, zone, dates) != now.AddHours(22) ||
                 SleepClock.Next(now.AddDays(1), 420, zone, dates) != now.AddDays(2).AddMinutes(-90))
                 throw new Exception("date overrides");

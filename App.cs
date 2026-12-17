@@ -14,6 +14,7 @@ internal sealed class SleepTray : ApplicationContext
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
     TickSync sync;
     int wake;
+    int latency;
     int previous = -1;
     Form settings;
 
@@ -47,6 +48,7 @@ internal sealed class SleepTray : ApplicationContext
             valid = false;
             wake = 420;
         }
+        latency = SettingsFile.Latency;
         sync = new TickSync(SettingsFile.Options);
         menu.Items.Add("起床時刻の設定…", null, (s,e) => OpenSettings());
         menu.Items.Add("終了", null, (s,e) => ExitThread());
@@ -65,11 +67,11 @@ internal sealed class SleepTray : ApplicationContext
         sync.Poll(now);
         DateTimeOffset target = SleepClock.Next(now, wake, TimeZoneInfo.Local, sync.Dates);
         string source = sync.Dates.ContainsKey(target.Date) ? "TickTick" : "標準";
-        string tip = "今寝ると " + SleepClock.Text(SleepClock.Minutes(now, target)) +
+        int minutes = SleepClock.Minutes(now, target, latency);
+        string tip = "今寝ると " + SleepClock.Text(minutes) +
             "\n起床 " + target.ToString("MM/dd HH:mm") + " (" + source + ")";
         if (sync.Options.Token != "" || sync.Options.NeedsToken) tip += "\n" + sync.Status;
         if (tip != tray.Text) tray.Text = tip;
-        int minutes = SleepClock.Minutes(now, target);
         if (minutes == previous) return;
         previous = minutes;
         using (Bitmap bitmap = TrayImage.Draw(minutes, SystemInformation.SmallIconSize.Width))
@@ -93,6 +95,34 @@ internal sealed class SleepTray : ApplicationContext
         return text.Trim().TrimStart(new[] { '#' }).Trim();
     }
 
+    static TableLayoutPanel SettingsGrid(int rows, int padding)
+    {
+        var grid = new TableLayoutPanel {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
+            Padding = new Padding(padding), RowCount = rows
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        return grid;
+    }
+
+    static void AddRow(TableLayoutPanel grid, string label, Control control, int index)
+    {
+        var caption = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left,
+            Margin = new Padding(4,4,16,4) };
+        control.Anchor = AnchorStyles.Left;
+        control.Margin = new Padding(4);
+        grid.Controls.Add(caption, 0, index);
+        grid.Controls.Add(control, 1, index);
+    }
+
+    static void AddWide(TableLayoutPanel grid, Control control, int index)
+    {
+        control.Margin = new Padding(4);
+        grid.Controls.Add(control, 0, index);
+        grid.SetColumnSpan(control, 2);
+    }
+
     void OpenSettings()
     {
         if (settings != null) { settings.Activate(); return; }
@@ -103,25 +133,16 @@ internal sealed class SleepTray : ApplicationContext
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
         settings = form;
-        var grid = new TableLayoutPanel {
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
-            Padding = new Padding(16), RowCount = 10
+        var grid = SettingsGrid(7, 12);
+        var tickGrid = SettingsGrid(5, 2);
+        var tickPanel = new GroupBox {
+            Text = "TickTick 同期設定", Name = "TickPanel", Padding = new Padding(8),
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left | AnchorStyles.Right
         };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        Action<string,Control,int> row = (label, control, index) => {
-            var caption = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left,
-                Margin = new Padding(4,5,16,5) };
-            control.Anchor = AnchorStyles.Left;
-            control.Margin = new Padding(4,5,4,5);
-            grid.Controls.Add(caption, 0, index);
-            grid.Controls.Add(control, 1, index);
-        };
-        Action<Control,int> wide = (control, index) => {
-            control.Margin = new Padding(4,5,4,5);
-            grid.Controls.Add(control, 0, index);
-            grid.SetColumnSpan(control, 2);
-        };
+        tickGrid.Dock = DockStyle.Top;
+        tickPanel.Controls.Add(tickGrid);
+        var delay = new NumericUpDown { Width = 84, Minimum = 0, Maximum = SettingsFile.MaxLatency,
+            Value = latency, Name = "Latency", AccessibleName = "入眠までの時間（分）" };
         var picker = new DateTimePicker {
             Format = DateTimePickerFormat.Custom, CustomFormat = "HH:mm", ShowUpDown = true,
             Value = DateTime.Today.AddMinutes(wake), Font = new Font("Segoe UI", 18),
@@ -144,16 +165,18 @@ internal sealed class SleepTray : ApplicationContext
         buttons.Controls.AddRange(new Control[] { login, configure, clear });
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right };
         actions.Controls.AddRange(new Control[] { cancel, save });
-        row("標準の起床時刻", picker, 0);
-        wide(preview, 1);
-        wide(new Label { Text = "アイコンの上段は時間、下段は分です。", AutoSize = true }, 2);
-        wide(startup, 3);
-        row("TickTick", buttons, 4);
-        row("API トークン", token, 5);
-        row("起床タグ", tag, 6);
-        row("確認間隔（分）", interval, 7);
-        wide(status, 8);
-        wide(actions, 9);
+        AddRow(grid, "標準の起床時刻", picker, 0);
+        AddRow(grid, "入眠までの時間（分）", delay, 1);
+        AddWide(grid, preview, 2);
+        AddWide(grid, new Label { Text = "アイコンの上段は時間、下段は分です。", AutoSize = true }, 3);
+        AddWide(grid, startup, 4);
+        AddWide(tickGrid, buttons, 0);
+        AddRow(tickGrid, "API トークン", token, 1);
+        AddRow(tickGrid, "起床タグ", tag, 2);
+        AddRow(tickGrid, "確認間隔（分）", interval, 3);
+        AddWide(tickGrid, status, 4);
+        AddWide(grid, tickPanel, 5);
+        AddWide(grid, actions, 6);
         form.Controls.Add(grid);
         var account = new TickOptions { ClientId = sync.Options.ClientId, ClientSecret = sync.Options.ClientSecret };
         string authorized = account.ClientId == "" ? "" : token.Text;
@@ -213,10 +236,11 @@ internal sealed class SleepTray : ApplicationContext
                 TimeZoneInfo.Local, changed ? null : sync.Dates);
             string source = !changed && sync.Dates.ContainsKey(next.Date) ? "TickTick" : "標準";
             status.Text = pending != null ? "ブラウザで認可してください" : notice ?? (changed ? "保存後に反映します" : sync.Status + "  ／  起床時刻は" + source);
-            preview.Text = "今寝ると " + SleepClock.Text(SleepClock.Minutes(now,next))
+            preview.Text = "今寝ると " + SleepClock.Text(SleepClock.Minutes(now, next, (int)delay.Value))
                          + "（" + next.ToString("M/d HH:mm") + " 起床）";
         };
         picker.ValueChanged += update;
+        delay.ValueChanged += update;
         timer.Tick += update;
         update(null, EventArgs.Empty);
         form.FormClosed += (s,e) => { timer.Tick -= update; settings = null; };
@@ -237,7 +261,7 @@ internal sealed class SleepTray : ApplicationContext
             }
             try
             {
-                SettingsFile.Save(value, startup.Checked, updateShortcut, options);
+                SettingsFile.Save(value, startup.Checked, updateShortcut, options, (int)delay.Value);
             }
             catch (Exception error)
             {
@@ -246,6 +270,7 @@ internal sealed class SleepTray : ApplicationContext
             }
             sync = new TickSync(options);
             startAtLogin = startup.Checked;
+            latency = (int)delay.Value;
             wake = value;
             previous = -1;
             Refresh();

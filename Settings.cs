@@ -9,9 +9,12 @@ internal static class SettingsFile
 {
     internal static readonly string FileName = Path.Combine(Application.StartupPath, "SleepTray.ini");
 
+    internal const int MaxLatency = 1439;
+    internal static int Latency { get; private set; }
     internal static TickOptions Options = new TickOptions();
     internal static bool Load(out int wake, out bool startup)
     {
+        Latency = 0;
         wake = 420;
         Options = new TickOptions();
         startup = false;
@@ -28,16 +31,28 @@ internal static class SettingsFile
             || !bool.TryParse(lines[1].Substring(8), out enabled)) return false;
         wake = time.Hour * 60 + time.Minute;
         startup = enabled;
+        const string prefix = "SleepLatency=";
+        if (lines.Length > 2 && lines[2].StartsWith(prefix, StringComparison.Ordinal))
+        {
+            int minutes;
+            if (int.TryParse(lines[2].Substring(prefix.Length), out minutes) && minutes >= 0 && minutes <= MaxLatency)
+                Latency = minutes;
+            // Keep the original TickTick section readable with or without the optional setting.
+            Array.Copy(lines, 3, lines, 2, lines.Length - 3);
+            Array.Resize(ref lines, lines.Length - 1);
+        }
         Options = TickOptions.Read(lines);
         return true;
     }
 
-    internal static void Save(int wake, bool startup, Action<bool> updateShortcut, TickOptions options = null)
+    internal static void Save(int wake, bool startup, Action<bool> updateShortcut, TickOptions options = null, int latency = 0)
     {
         string temp = FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
         string backup = temp + ".bak";
         string content = string.Format(CultureInfo.InvariantCulture,
-            "Wake={0:00}:{1:00}\r\nStartup={2}\r\n", wake / 60, wake % 60, startup) + (options == null ? "" : options.Serialize());
+            "Wake={0:00}:{1:00}\r\nStartup={2}\r\n", wake / 60, wake % 60, startup);
+        if (latency > 0) content += "SleepLatency=" + latency.ToString(CultureInfo.InvariantCulture) + "\r\n";
+        if (options != null) content += options.Serialize();
         try
         {
             File.WriteAllText(temp, content);
