@@ -4,11 +4,18 @@ using System.Globalization;
 
 internal static class SleepClock
 {
-    internal static DateTimeOffset Next(DateTimeOffset now, int wake, TimeZoneInfo zone)
+    internal static DateTimeOffset Next(DateTimeOffset now, int wake, TimeZoneInfo zone,
+        System.Collections.Generic.Dictionary<DateTime, DateTimeOffset> dates = null)
     {
         DateTime target = TimeZoneInfo.ConvertTime(now, zone).Date.AddMinutes(wake);
         for (;; target = target.AddDays(1))
         {
+            DateTimeOffset scheduled;
+            if (dates != null && dates.TryGetValue(target.Date, out scheduled))
+            {
+                if (scheduled > now) return scheduled;
+                continue;
+            }
             DateTime local = target;
             while (zone.IsInvalidTime(local)) local = local.AddMinutes(1);
             if (zone.IsAmbiguousTime(local))
