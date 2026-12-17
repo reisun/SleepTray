@@ -29,7 +29,13 @@ class WindowsStartup
             Form form = Application.OpenForms[0];
             if (!form.Visible || File.Exists(ini)) throw new Exception("First launch");
             Console.WriteLine("PASS settings open without INI");
-            foreach (Control c in form.Controls)
+            var grid = (TableLayoutPanel)form.Controls[0];
+            var interval = grid.Controls["Interval"];
+            var label = grid.GetControlFromPosition(0, grid.GetRow(interval));
+            if (label.Right >= interval.Left || interval.Right > grid.ClientSize.Width)
+                throw new Exception("Interval label overlaps input");
+            Console.WriteLine("PASS interval label clearance");
+            foreach (Control c in grid.Controls)
                 if (c is TextBox && !((TextBox)c).UseSystemPasswordChar) c.Text = "#test";
             ((Button)form.AcceptButton).PerformClick();
             Application.DoEvents();

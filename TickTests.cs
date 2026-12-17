@@ -43,13 +43,13 @@ internal static class TickTests
 
     internal static void Run()
     {
-        var options = new TickOptions { Token = "test-only", Interval = 12 };
+        var options = new TickOptions { Token = "test-only", Interval = 12, ClientId = "example", ClientSecret = "private-example" };
         SettingsFile.Save(420, false, b => {}, options);
         int wake;
         bool startup;
         if (System.IO.File.ReadAllText(SettingsFile.FileName).Contains(options.Token) ||
             !SettingsFile.Load(out wake, out startup) || SettingsFile.Options.Token != options.Token ||
-            SettingsFile.Options.Interval != 12) throw new Exception("protected options");
+            SettingsFile.Options.ClientSecret != options.ClientSecret || SettingsFile.Options.Interval != 12) throw new Exception("protected options");
         Console.WriteLine("PASS protected options");
         var server = new PollServer();
         using (var http = new HttpClient(server))
