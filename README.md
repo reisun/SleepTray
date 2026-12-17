@@ -37,6 +37,8 @@ Startup=False
 
 ## 開発
 
-Docker Compose で `docker compose run --rm --build build` を実行します。Mono で Windows GUI 用の dist/SleepTray.exe を生成し、時刻計算と仮想ディスプレイでの設定画面のテストを行います。テストはコンテナ内の一時ファイルを使用し、ショートカットの作成処理は代替関数で検証します。
+Docker Compose で `docker compose run --rm --build build` を実行します。Mono の .NET Framework 4.8 参照アセンブリ（`-sdk:4.8`）を指定して Windows GUI 用の dist/SleepTray.exe を生成し、時刻計算と仮想ディスプレイでの設定画面のテストを行います。テストはコンテナ内の一時ファイルを使用し、ショートカットの作成処理は代替関数で検証します。
 
 Windows 実機ではアイコンの視認性、左クリック、右クリック、スリープ復帰、サインイン時の起動を確認してください。
+
+PR では Linux で生成した実行ファイルを Windows の .NET Framework で読み込み、INI がない状態での設定画面表示、初期値の保存、再起動を `tests/WindowsStartup.cs` で検証します。テスト中の自動起動登録は代替関数に差し替えます。

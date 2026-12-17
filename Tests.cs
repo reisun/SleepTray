@@ -37,6 +37,15 @@ internal static class Tests
             if (size == 16) image.Save("dist/icon.png", System.Drawing.Imaging.ImageFormat.Png);
         }
         Application.EnableVisualStyles();
+        Check(SleepTray.NormalizeTag(" # 起床 ") == "起床", "tag normalization");
+        Check(!File.Exists(SettingsFile.FileName), "clean first launch");
+        using (var app = new SleepTray(enabled => { throw new Exception("unexpected save"); }))
+        {
+            Application.DoEvents();
+            Form first = Application.OpenForms[0];
+            ((Button)first.CancelButton).PerformClick();
+            Check(!File.Exists(SettingsFile.FileName), "cancel without creating INI");
+        }
         using (var app = new SleepTray(enabled => Check(!enabled, "startup off")))
         {
             Application.DoEvents();

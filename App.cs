@@ -86,6 +86,11 @@ internal sealed class SleepTray : ApplicationContext
         }
     }
 
+    internal static string NormalizeTag(string text)
+    {
+        return text.Trim().TrimStart(new[] { '#' }).Trim();
+    }
+
     void OpenSettings()
     {
         if (settings != null) { settings.Activate(); return; }
@@ -130,7 +135,7 @@ internal sealed class SleepTray : ApplicationContext
         cancel.Click += (s,e) => form.Close();
         EventHandler update = (s,e) => {
             var now = DateTimeOffset.Now;
-            bool changed = token.Text.Trim() != sync.Options.Token || tag.Text.Trim().TrimStart('#') != sync.Options.Tag;
+            bool changed = token.Text.Trim() != sync.Options.Token || NormalizeTag(tag.Text) != sync.Options.Tag;
             var next = SleepClock.Next(now, picker.Value.Hour * 60 + picker.Value.Minute,
                 TimeZoneInfo.Local, changed ? null : sync.Dates);
             string source = !changed && sync.Dates.ContainsKey(next.Date) ? "TickTick" : "標準";
@@ -145,7 +150,7 @@ internal sealed class SleepTray : ApplicationContext
         save.Click += (s,e) => {
             int value = picker.Value.Hour * 60 + picker.Value.Minute;
             var options = new TickOptions {
-                Tag = tag.Text.Trim().TrimStart('#').Trim(), Interval = (int)interval.Value, Token = token.Text.Trim()
+                Tag = NormalizeTag(tag.Text), Interval = (int)interval.Value, Token = token.Text.Trim()
             };
             if (options.Token != "" && options.Tag == "")
             {
